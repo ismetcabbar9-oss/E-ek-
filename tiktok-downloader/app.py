@@ -7,6 +7,10 @@ from yt_dlp import YoutubeDL
 
 app = Flask(__name__)
 
+# On Termux, `termux-setup-storage` creates ~/storage/downloads -> the tablet's Download folder.
+# If it exists, videos are saved straight there; otherwise they are sent to the browser.
+SAVE_DIR = os.path.expanduser("~/storage/downloads")
+
 PAGE = """<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -35,6 +39,9 @@ f.onsubmit = async e => {
     const r = await fetch("/download", {method:"POST", headers:{"Content-Type":"application/json"},
                                          body: JSON.stringify({url: u.value.trim()})});
     if (!r.ok) throw new Error(await r.text());
+    if (r.headers.get("Content-Type").startsWith("text/plain")) {
+      msg.textContent = await r.text(); u.value = ""; b.disabled = false; return;
+    }
     const blob = await r.blob(), a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = "tiktok.mp4"; a.click();
     msg.textContent = "Done ✓"; u.value = "";
@@ -55,7 +62,8 @@ def download():
     if "tiktok.com" not in url:
         return "Please paste a TikTok link.", 400
 
-    tmp = tempfile.mkdtemp()
+    save_here = os.path.isdir(SAVE_DIR)
+    tmp = SAVE_DIR if save_here else tempfile.mkdtemp()
     opts = {
         "outtmpl": os.path.join(tmp, "%(id)s.%(ext)s"),
         # Skip the watermarked variant; prefer H.264 MP4 for device compatibility.
@@ -70,6 +78,10 @@ def download():
     except Exception as e:  # noqa: BLE001
         return f"Could not download: {str(e).splitlines()[0][:200]}", 400
 
+    if save_here:
+        return f"Saved to Download: {os.path.basename(path)} ✓", 200, {
+            "Content-Type": "text/plain; charset=utf-8"}
+
     @after_this_request
     def cleanup(resp):
         try:
@@ -83,5 +95,5 @@ def download():
 
 
 if __name__ == "__main__":
-    # 0.0.0.0 so your tablet on the same Wi-Fi can open it.
-    app.run(host="0.0.0.0", port=5000)
+    # Local only: open http://localhost:5000 in the tablet's browser.
+    app.run(host="127.0.0.1", port=5000)

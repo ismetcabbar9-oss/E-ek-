@@ -1,17 +1,26 @@
-# TikTok Downloader
+# TikTok Downloader (Termux / Android)
 
-Paste a TikTok link → press Download → get an MP4 without the watermark.
+Paste a TikTok link → Download → MP4 (no watermark) lands in the tablet's **Download** folder.
 
-## Run (on any computer with Python 3.10+)
+## One-time setup (paste into Termux)
 
 ```
-pip install -r requirements.txt
-python app.py
+termux-setup-storage; pkg install -y python git ffmpeg && git clone -b ccr-a02b390a-rpemay https://github.com/ismetcabbar9-oss/E-ek-.git ~/E-ek- && pip install -r ~/E-ek-/tiktok-downloader/requirements.txt
 ```
 
-- On the same computer: open http://localhost:5000
-- On your tablet (same Wi-Fi): open `http://<computer-IP>:5000`
-  (find the IP with `ipconfig` on Windows or `ipconfig getifaddr en0` on Mac).
+Tap **Allow** when Android asks for file access.
 
-If downloads start failing one day, TikTok probably changed something — update yt-dlp:
-`pip install -U yt-dlp`
+## Start
+
+```
+python ~/E-ek-/tiktok-downloader/app.py
+```
+
+Then open **http://localhost:5000** in Chrome. Keep Termux open in the background while downloading.
+Stop with Ctrl+C (or close Termux).
+
+## If downloads stop working
+
+```
+pip install -U yt-dlp
+```
