@@ -1,5 +1,6 @@
 """Minimal personal TikTok downloader: paste link -> get MP4 (no watermark)."""
 import os
+import shutil
 import tempfile
 
 from flask import Flask, after_this_request, request, send_file
@@ -63,23 +64,46 @@ def download():
         return "Please paste a TikTok link.", 400
 
     save_here = os.path.isdir(SAVE_DIR)
-    tmp = SAVE_DIR if save_here else tempfile.mkdtemp()
+    tmp = tempfile.mkdtemp()  # download here first, move to Download only once verified
+    log = []
+
+    class Logger:  # collect yt-dlp's warnings/errors so we can show them
+        def debug(self, msg): pass
+        def info(self, msg): pass
+        def warning(self, msg): log.append(msg)
+        def error(self, msg): log.append(msg)
+
     opts = {
         "outtmpl": os.path.join(tmp, "%(id)s.%(ext)s"),
         # Skip the watermarked variant; prefer H.264 MP4 for device compatibility.
         "format": "best[format_note!*=watermark][vcodec^=h264][ext=mp4]"
                   "/best[format_note!*=watermark][ext=mp4]/best[ext=mp4]/best",
-        "quiet": True,
         "noplaylist": True,
+        "logger": Logger(),
     }
+    details = lambda: (" | " + " | ".join(m[:300] for m in log[-3:])) if log else ""
     try:
         with YoutubeDL(opts) as ydl:
-            path = ydl.prepare_filename(ydl.extract_info(url, download=True))
+            info = ydl.extract_info(url, download=True)
     except Exception as e:  # noqa: BLE001
-        return f"Could not download: {str(e).splitlines()[0][:200]}", 400
+        return f"Could not download: {str(e).splitlines()[0][:300]}{details()}", 400
+
+    # Use the path yt-dlp actually wrote, and make sure it is a real, non-empty file.
+    path = next((d.get("filepath") for d in (info or {}).get("requested_downloads") or []
+                 if d.get("filepath")), None)
+    if not path or not os.path.isfile(path) or os.path.getsize(path) == 0:
+        kind = (info or {}).get("_type", "video")
+        return (f"Download failed: no video file was produced (result type: {kind}). "
+                f"Make sure the link is a single TikTok video.{details()}"), 400
 
     if save_here:
-        return f"Saved to Download: {os.path.basename(path)} ✓", 200, {
+        dest = os.path.join(SAVE_DIR, os.path.basename(path))
+        shutil.move(path, dest)
+        if not os.path.isfile(dest) or os.path.getsize(dest) == 0:
+            return f"Download failed: could not write to {SAVE_DIR}", 500
+        os.rmdir(tmp)
+        size_mb = os.path.getsize(dest) / 1e6
+        return f"Saved to Download: {os.path.basename(dest)} ({size_mb:.1f} MB) ✓", 200, {
             "Content-Type": "text/plain; charset=utf-8"}
 
     @after_this_request
